@@ -1,0 +1,1691 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IZATIC Business Manager</title>
+    <!-- React & Babel for Browser Parsing -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: white;
+            color: #393a3d;
+        }
+
+        .status-pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: .5;
+            }
+        }
+
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+
+            aside {
+                display: none !important;
+            }
+
+            header {
+                display: none !important;
+            }
+
+            main {
+                padding: 0 !important;
+                background: white !important;
+            }
+
+            #root {
+                height: auto !important;
+            }
+
+            #invoice-bill {
+                border: none !important;
+                box-shadow: none !important;
+                width: 100% !important;
+            }
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #d1d5db;
+            border-radius: 10px;
+        }
+
+        .sidebar-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 64px;
+            border-left: 3px solid transparent;
+            color: #6b7280;
+            font-size: 10px;
+            transition: all 0.2s;
+        }
+
+        .sidebar-item:hover {
+            color: #111827;
+            background: #f9fafb;
+        }
+
+        .sidebar-item.active {
+            border-left-color: #2ca01c;
+            color: #111827;
+            background: #f9fafb;
+            font-weight: 700;
+        }
+
+        .pill {
+            padding: 8px 16px;
+            border-radius: 20px;
+            border: 1px solid #e5e7eb;
+            font-size: 13px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.2s;
+        }
+
+        .pill:hover {
+            background: #f3f4f6;
+        }
+
+        .action-pill {
+            padding: 4px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .action-pill:hover {
+            border-color: #4f46e5;
+            color: #4f46e5;
+        }
+
+        .widget-card {
+            background: white;
+            border-radius: 4px;
+            border: 1px dashed #d1d5db;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            position: relative;
+        }
+
+        .widget-card.standard {
+            border-style: solid;
+            border-color: #e5e7eb;
+            box-shadow: none;
+        }
+    </style>
+</head>
+
+<body class="bg-[#f4f5f8]">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect } = React;
+
+        // --- ICONS HELPER ---
+        const Icon = ({ name, size = 18, className = "" }) => {
+            return <i data-lucide={name} className={className} style={{ width: size, height: size }}></i>;
+        };
+
+        // --- UTILS ---
+        const LKR = (num) => new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', minimumFractionDigits: 2 }).format(num);
+
+        const getInvoiceTotal = (inv) => {
+            const subtotal = inv.items.reduce((a, b) => a + (b.qty * b.price), 0);
+            const tax = (subtotal - inv.discount) * (inv.taxRate / 100);
+            return subtotal - inv.discount + tax;
+        };
+
+        // --- INITIAL DATA ---
+        const INITIAL_CUSTOMERS = [
+            { id: 'CUST-0001', name: 'Acme Marketing', contact: 'John Doe', email: 'john@acme.com', phone: '0771234567', city: 'Colombo', status: 'Active', notes: 'Priority client' },
+            { id: 'CUST-0002', name: 'Global Tech', contact: 'Sarah Smith', email: 'sarah@globaltech.io', phone: '0112987654', city: 'Kandy', status: 'Active', notes: '' },
+        ];
+
+        const INITIAL_INVOICES = [
+            {
+                id: 'INV-2026-0001',
+                customerId: 'CUST-0001',
+                customerName: 'Acme Marketing',
+                date: '2026-01-15',
+                dueDate: '2026-02-15',
+                items: [{ desc: 'Brand Design', qty: 1, price: 50000 }],
+                taxRate: 15,
+                discount: 5000,
+                status: 'Pending',
+                amountPaid: 20000,
+                payments: [{ date: '2026-01-20', amount: 20000, method: 'Bank Transfer', ref: 'TXN9901' }],
+                notes: 'Partial payment received'
+            },
+            {
+                id: 'INV-2026-0002',
+                customerId: 'CUST-0002',
+                customerName: 'Global Tech',
+                date: '2026-02-01',
+                dueDate: '2026-02-05',
+                items: [{ desc: 'Consulting', qty: 5, price: 2000 }],
+                taxRate: 15,
+                discount: 0,
+                status: 'Overdue',
+                amountPaid: 0,
+                payments: [],
+                notes: ''
+            },
+        ];
+
+        const INITIAL_BANK_ACCOUNTS = [
+            { name: 'Commercial Bank of Ceylon', type: 'Checking', balance: 1877820.84 },
+            { name: 'HNB - Current Account', type: 'Savings', balance: -6429.00 },
+            { name: 'Bank Transfer', type: 'Transit', balance: 0.00 },
+            { name: 'Cash and cash equivalents', type: 'Cash', balance: 210887.33 }
+        ];
+
+        const INITIAL_EXPENSES = [
+            { id: 'EXP-001', date: '2026-01-10', category: 'Wage expenses', amount: 37250.00, desc: 'Monthly Payroll' },
+            { id: 'EXP-002', date: '2026-01-25', category: 'Rent', amount: 95000.00, desc: 'Office Rent' }
+        ];
+
+        // --- MAIN APP ---
+        const App = () => {
+            const [user, setUser] = useState(null);
+            const [view, setView] = useState('dashboard');
+            const [selectedItem, setSelectedItem] = useState(null);
+            const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
+            const [invoices, setInvoices] = useState(INITIAL_INVOICES);
+            const [bankAccounts, setBankAccounts] = useState(INITIAL_BANK_ACCOUNTS);
+            const [expenses, setExpenses] = useState(INITIAL_EXPENSES);
+            const [searchTerm, setSearchTerm] = useState('');
+            const [showCreateMenu, setShowCreateMenu] = useState(false);
+            let menuTimeout = null;
+
+            const handleCreateHover = (open) => {
+                if (menuTimeout) clearTimeout(menuTimeout);
+                if (open) {
+                    setShowCreateMenu(true);
+                } else {
+                    menuTimeout = setTimeout(() => setShowCreateMenu(false), 200);
+                }
+            };
+
+            useEffect(() => {
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+            }, [view, user, selectedItem, searchTerm, showCreateMenu]);
+
+            // --- HANDLERS ---
+            const handleDashboardSelect = (id) => { setSelectedItem(id); setView('invoice-detail'); };
+            const handleInvoiceListSelect = (id) => { setSelectedItem(id); setView('invoice-detail'); };
+            const handleInvoiceSave = (inv) => { setInvoices([inv, ...invoices]); setView('invoice-list'); showToast("Invoice created successfully"); };
+            const recordPayment = (invId, payment) => {
+                setInvoices(invoices.map(inv => {
+                    if (inv.id !== invId) return inv;
+                    const newPaid = inv.amountPaid + payment.amount;
+                    const total = getInvoiceTotal(inv);
+                    return { ...inv, amountPaid: newPaid, payments: [...inv.payments, payment], status: newPaid >= total ? 'Paid' : 'Pending' };
+                }));
+                showToast("Payment recorded");
+            };
+            const cancelInvoice = (id) => { if (confirm("Cancel this invoice?")) { setInvoices(invoices.map(inv => inv.id === id ? { ...inv, status: 'Cancelled' } : inv)); showToast("Invoice cancelled"); } };
+            const saveCustomer = (cust) => {
+                if (cust.id) setCustomers(customers.map(c => c.id === cust.id ? cust : c));
+                else setCustomers([{ ...cust, id: `CUST-${Date.now()}`, status: 'Active' }, ...customers]);
+                setView('customer-list');
+                showToast("Customer saved");
+            };
+            const toggleCustomerStatus = (id) => setCustomers(customers.map(c => c.id === id ? { ...c, status: c.status === 'Active' ? 'Inactive' : 'Active' } : c));
+            const handleCustomerEdit = (id) => { setSelectedItem(id); setView('customer-form'); };
+            const handleCustomerCancel = () => { setView('customer-list'); setSelectedItem(null); };
+
+            const renderCurrentView = () => {
+                switch (view) {
+                    case 'dashboard': return <DashboardView metrics={metrics} invoices={invoices} onSelectInvoice={handleDashboardSelect} setView={setView} setSelectedItem={setSelectedItem} />;
+                    case 'invoice-list': return <InvoiceListView invoices={invoices} onSelect={handleInvoiceListSelect} />;
+                    case 'invoice-detail': return <InvoiceDetailView id={selectedItem} invoices={invoices} customers={customers} onRecordPayment={recordPayment} onCancel={cancelInvoice} setView={setView} />;
+                    case 'invoice-form': return <InvoiceForm customers={customers} onSave={handleInvoiceSave} onCancel={() => setView('invoice-list')} />;
+                    case 'customer-list': return <CustomerListView customers={customers} onToggleStatus={toggleCustomerStatus} setView={setView} onEdit={handleCustomerEdit} />;
+                    case 'customer-form': return <CustomerForm customer={selectedItem ? customers.find(c => c.id === selectedItem) : null} onSave={saveCustomer} onCancel={handleCustomerCancel} />;
+                    case 'feed': return <FeedView setView={setView} />;
+                    case 'reports': return <ReportsView invoices={invoices} />;
+                    case 'settings': return <SettingsView />;
+                    default: return null;
+                }
+            };
+
+            const metrics = useMemo(() => {
+                const today = new Date();
+                const currMonth = today.getMonth();
+                const currYear = today.getFullYear();
+
+                const totals = invoices.reduce((acc, inv) => {
+                    const invTotal = getInvoiceTotal(inv);
+                    const invDate = new Date(inv.date);
+                    if (inv.status !== 'Cancelled') {
+                        if (invDate.getMonth() === currMonth && invDate.getFullYear() === currYear) {
+                            acc.income += invTotal;
+                            acc.sentCount++;
+                        }
+                        if (inv.status !== 'Paid') {
+                            acc.outstanding += (invTotal - inv.amountPaid);
+                            if (new Date(inv.dueDate) < today) acc.overdueCount++;
+                        }
+                    }
+                    return acc;
+                }, { income: 0, outstanding: 0, overdueCount: 0, sentCount: 0 });
+
+                const monthlyExpenses = expenses.reduce((sum, exp) => {
+                    const expDate = new Date(exp.date);
+                    if (expDate.getMonth() === currMonth && expDate.getFullYear() === currYear) {
+                        return sum + exp.amount;
+                    }
+                    return sum;
+                }, 0);
+
+                return { ...totals, monthlyExpenses, netProfit: totals.income - monthlyExpenses, bankAccounts };
+            }, [invoices, expenses, bankAccounts]);
+
+            if (!user) return <LoginView onLogin={setUser} />;
+
+            return (
+                <div className="flex h-screen bg-white text-[#393a3d] font-sans overflow-hidden">
+                    {/* Compact Sidebar */}
+                    <aside className="w-[72px] bg-[#f9fafb] border-r flex flex-col shrink-0 no-print">
+                        <div className="py-4 flex justify-center border-b mb-2">
+                            <div className="w-10 h-10 bg-[#2ca01c] flex items-center justify-center rounded text-white font-bold text-xs ring-4 ring-[#2ca01c]/10">IZ</div>
+                        </div>
+
+                        <nav className="flex-1 flex flex-col pt-2 bg-[#f4f5f8]/50 border-r relative">
+                            <div
+                                onMouseEnter={() => handleCreateHover(true)}
+                                onMouseLeave={() => handleCreateHover(false)}
+                                className="relative group no-print"
+                            >
+                                <button className="w-full flex flex-col items-center justify-center py-4 mb-2 hover:bg-white group transition-all">
+                                    <div className="w-8 h-8 rounded-md bg-[#2ca01c] flex items-center justify-center text-white shadow-sm group-hover:bg-[#258a18] transition-all">
+                                        <Icon name="plus" size={20} />
+                                    </div>
+                                    <span className="text-[11px] font-medium mt-1 text-slate-600">Create</span>
+                                </button>
+                                <CreateMegaMenu
+                                    isOpen={showCreateMenu}
+                                    setView={setView}
+                                    onMouseEnter={() => handleCreateHover(true)}
+                                    onMouseLeave={() => handleCreateHover(false)}
+                                />
+                            </div>
+
+                            <SideNavItem icon="home" label="Home" active={view === 'dashboard'} onClick={() => setView('dashboard')} />
+                            <SideNavItem icon="rss" label="Feed" active={view === 'feed'} onClick={() => setView('feed')} />
+                            <SideNavItem icon="bar-chart-2" label="Reports" active={view === 'reports'} onClick={() => setView('reports')} />
+                            <SideNavItem icon="grid" label="My apps" />
+
+                            <SidebarCategory label="Pinned" />
+                            <SideNavItem icon="database" label="Accounting" />
+                            <SideNavItem icon="arrow-right-circle" label="Expenses" />
+                            <SideNavItem icon="dollar-sign" label="Sales" active={view.startsWith('invoice')} onClick={() => setView('invoice-list')} />
+                            <SideNavItem icon="users" label="Customers" active={view.startsWith('customer')} onClick={() => setView('customer-list')} />
+
+                            <SidebarCategory label="Customize" />
+                            <SideNavItem icon="settings" label="Settings" active={view === 'settings'} onClick={() => setView('settings')} />
+                        </nav>
+
+                        <div className="p-2 border-t mt-auto">
+                            <SideNavItem icon="user" label="Profile" />
+                            <SideNavItem icon="help-circle" label="Help" />
+                        </div>
+                    </aside>
+
+                    {/* Main Body */}
+                    <div className="flex-1 flex flex-col min-w-0">
+                        {/* Top Utility Header */}
+                        <header className="h-12 border-b flex items-center justify-between px-6 shrink-0 no-print bg-white">
+                            <div className="flex items-center gap-4 flex-1">
+                                <span className="font-bold text-slate-800 tracking-tight">IZATIC</span>
+                                <div className="max-w-xl w-full relative group">
+                                    <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#2ca01c]" size={14} />
+                                    <input
+                                        className="w-full bg-[#f4f5f8] h-8 pl-10 pr-4 rounded text-xs outline-none border border-transparent focus:border-[#2ca01c] focus:bg-white transition-all"
+                                        placeholder="Navigate or search for transactions, contacts, reports, and more"
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                    />
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-6">
+                                <button className="text-slate-500 hover:text-black transition-colors"><Icon name="help-circle" size={18} /></button>
+                                <button className="text-slate-500 hover:text-black transition-colors"><Icon name="bell" size={18} /></button>
+                                <button className="text-slate-500 hover:text-black transition-colors" onClick={() => setView('settings')}><Icon name="settings" size={18} /></button>
+                                <div className="h-6 w-[1px] bg-slate-200"></div>
+                                <div className="flex items-center gap-2 cursor-pointer group" onClick={() => setUser(null)}>
+                                    <div className="w-7 h-7 bg-blue-600 rounded-full flex items-center justify-center text-white text-[10px] font-bold ring-2 ring-transparent group-hover:ring-blue-100 transition-all">{user.name[0]}</div>
+                                    <Icon name="chevron-down" size={12} className="text-slate-400" />
+                                </div>
+                            </div>
+                        </header>
+
+                        {/* Content Area */}
+                        <main className="flex-1 overflow-y-auto custom-scrollbar bg-[#f4f5f8]">
+                            {renderCurrentView()}
+                        </main>
+                    </div>
+                </div>
+            );
+        };
+
+        const LoginView = ({ onLogin }) => {
+            const [form, setForm] = useState({ email: '', pass: '' });
+            const [rememberMe, setRememberMe] = useState(false);
+
+            useEffect(() => {
+                const saved = localStorage.getItem('izatic_remembered_email');
+                if (saved) { setForm(f => ({ ...f, email: saved })); setRememberMe(true); }
+            }, []);
+
+            const submit = (e) => {
+                e.preventDefault();
+                if (rememberMe) localStorage.setItem('izatic_remembered_email', form.email);
+                else localStorage.removeItem('izatic_remembered_email');
+                onLogin({ name: 'User', role: 'Admin' });
+            };
+
+            return (
+                <div className="min-h-screen bg-[#f4f5f8] flex items-center justify-center p-6">
+                    <form onSubmit={submit} className="bg-white p-10 rounded-lg shadow-xl w-full max-w-md border">
+                        <h2 className="text-2xl font-bold text-center mb-8">IZATIC Manager</h2>
+                        <input className="w-full p-3 border rounded mb-4" type="email" placeholder="Email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} required />
+                        <input className="w-full p-3 border rounded mb-4" type="password" placeholder="Password" required onChange={e => setForm({ ...form, pass: e.target.value })} />
+                        <label className="flex items-center gap-2 mb-6 cursor-pointer">
+                            <input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} className="accent-[#2ca01c]" />
+                            <span className="text-xs text-slate-600">Remember me</span>
+                        </label>
+                        <button className="w-full bg-[#2ca01c] text-white py-3 rounded font-bold">Login</button>
+                    </form>
+                </div>
+            );
+        };
+
+        const CreateMegaMenu = ({ isOpen, setView, onMouseEnter, onMouseLeave }) => {
+            if (!isOpen) return null;
+
+            const Column = ({ title, items }) => (
+                <div className="flex-1 px-8 py-6 min-w-[200px]">
+                    <h3 className="text-sm font-bold text-slate-800 mb-6">{title}</h3>
+                    <ul className="space-y-4">
+                        {items.map((item, idx) => (
+                            <li key={idx}>
+                                <button
+                                    onClick={() => { if (item.view) setView(item.view); }}
+                                    className="text-[13px] text-slate-600 hover:text-black hover:underline text-left block w-full whitespace-nowrap"
+                                >
+                                    {item.label}
+                                    {item.external && <Icon name="arrow-up-right" size={10} className="inline ml-1 text-slate-400" />}
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            );
+
+            return (
+                <div
+                    onMouseEnter={onMouseEnter}
+                    onMouseLeave={onMouseLeave}
+                    className="fixed left-[72px] top-4 bg-white shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3)] border rounded-lg z-[100] flex divide-x animate-in slide-in-from-left-4 duration-200"
+                >
+                    <Column title="Customers" items={[
+                        { label: 'Invoice', view: 'invoice-form' },
+                        { label: 'Receive payment' },
+                        { label: 'Statement' },
+                        { label: 'Estimate' },
+                        { label: 'Credit note' },
+                        { label: 'Sales receipt' },
+                        { label: 'Refund receipt' },
+                        { label: 'Delayed credit' },
+                        { label: 'Delayed charge' },
+                        { label: 'Add customer', view: 'customer-form' }
+                    ]} />
+                    <Column title="Suppliers" items={[
+                        { label: 'Expense' },
+                        { label: 'Cheque' },
+                        { label: 'Bill' },
+                        { label: 'Pay bills' },
+                        { label: 'Purchase order', external: true },
+                        { label: 'Supplier credit' },
+                        { label: 'Credit card credit' },
+                        { label: 'Add supplier' }
+                    ]} />
+                    <Column title="Team" items={[
+                        { label: 'Single time activity' },
+                        { label: 'Weekly timesheet' }
+                    ]} />
+                    <Column title="Other" items={[
+                        { label: 'Task' },
+                        { label: 'Bank deposit' },
+                        { label: 'Transfer' },
+                        { label: 'Journal entry' },
+                        { label: 'Pay down credit card' },
+                        { label: 'Add product/service' }
+                    ]} />
+                </div>
+            );
+        };
+
+        const SidebarCategory = ({ label }) => (
+            <div className="mt-8 px-2">
+                <p className="text-[10px] font-bold text-slate-400 uppercase text-center mb-4">{label}</p>
+            </div>
+        );
+
+        const DashboardView = ({ metrics, invoices, onSelectInvoice, setView, user }) => (
+            <div className="p-8 max-w-[1400px] mx-auto space-y-8 animate-in fade-in duration-500">
+                {/* Welcome Header */}
+                <div className="flex justify-between items-center bg-white/50 p-6 rounded-lg backdrop-blur-sm">
+                    <h2 className="text-3xl font-light text-slate-800">Welcome <span className="font-bold">{user?.name || 'Thala'}</span>!</h2>
+                    <div className="flex gap-4 items-center">
+                        <button className="flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-black transition-all"><Icon name="edit-2" size={14} /> Customise</button>
+                        <div className="h-4 w-[1px] bg-slate-300"></div>
+                        <button className="flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-black transition-all"><Icon name="eye-off" size={14} /> Privacy</button>
+                    </div>
+                </div>
+
+                {/* Primary Category Pills */}
+                <div className="flex flex-wrap gap-3 justify-center">
+                    <DashboardPill icon="database" label="Accounting" color="bg-emerald-600" />
+                    <DashboardPill icon="arrow-right-circle" label="Expenses & Pay Bills" color="bg-emerald-700" />
+                    <DashboardPill icon="dollar-sign" label="Sales & Get Paid" color="bg-blue-900" />
+                    <DashboardPill icon="users" label="Customers" color="bg-teal-600" />
+                    <DashboardPill icon="users-2" label="Team" color="bg-blue-600" />
+                    <DashboardPill icon="pie-chart" label="Tax" color="bg-indigo-900" />
+                </div>
+
+                {/* Create Actions Row */}
+                <div className="flex items-center gap-4 bg-white p-4 rounded-lg shadow-sm border border-slate-100">
+                    <span className="text-xs font-bold text-slate-400 uppercase mr-4">Create actions</span>
+                    <button onClick={() => setView('invoice-form')} className="action-pill">Create invoice</button>
+                    <button className="action-pill">Record expense</button>
+                    <button className="action-pill">Add bank deposit</button>
+                    <button className="action-pill">Create cheque</button>
+                    <button className="text-xs font-bold text-blue-600 hover:underline">Show all</button>
+                </div>
+
+                <p className="text-xs font-bold text-slate-800 uppercase tracking-wider">Business at a glance</p>
+
+                {/* Widgets Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {/* Profit & Loss Widget */}
+                    <div className="widget-card standard lg:col-span-1">
+                        <div className="flex justify-between items-start mb-6">
+                            <div>
+                                <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Profit & Loss</h3>
+                                <p className="text-[10px] text-slate-400">Net profit for {new Date().toLocaleString('default', { month: 'long' })}</p>
+                            </div>
+                            <button className="text-slate-300 hover:text-slate-500"><Icon name="more-vertical" size={14} /></button>
+                        </div>
+                        <div className="mb-4">
+                            <p className="text-2xl font-light">{LKR(metrics.netProfit)} <span className="text-[10px] bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-bold ml-2">100%</span></p>
+                            <p className="text-xs text-rose-500 flex items-center gap-1 font-bold mt-1"><Icon name="arrow-down" size={10} /> Down 12% from prior month</p>
+                        </div>
+                        <div className="space-y-4 pt-4 border-t">
+                            <div>
+                                <div className="flex justify-between text-xs mb-1">
+                                    <span className="font-bold">{LKR(metrics.income)}</span>
+                                    <span className="text-slate-400 uppercase text-[9px]">Income</span>
+                                </div>
+                                <div className="h-4 bg-emerald-500 rounded-sm"></div>
+                            </div>
+                            <div>
+                                <div className="flex justify-between text-xs mb-1">
+                                    <span className="font-bold">{LKR(metrics.monthlyExpenses)}</span>
+                                    <span className="text-slate-400 uppercase text-[9px]">Expenses</span>
+                                </div>
+                                <div className="h-4 bg-teal-500 rounded-sm w-3/4"></div>
+                            </div>
+                        </div>
+                        <button className="mt-auto pt-6 text-xs text-blue-600 hover:underline text-left">See profit and loss report</button>
+                    </div>
+
+                    {/* Expenses Widget */}
+                    <div className="widget-card standard lg:col-span-1">
+                        <div className="flex justify-between items-start mb-6">
+                            <div>
+                                <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Expenses</h3>
+                                <p className="text-[10px] text-slate-400">Spending for last 30 days</p>
+                            </div>
+                            <select className="text-[9px] font-bold text-slate-500 bg-transparent outline-none">
+                                <option>Last 30 days</option>
+                            </select>
+                        </div>
+                        <div className="mb-6">
+                            <p className="text-2xl font-light">{LKR(metrics.monthlyExpenses)} <span className="text-[10px] bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-bold ml-2">100%</span></p>
+                            <p className="text-xs text-emerald-500 flex items-center gap-1 font-bold mt-1"><Icon name="arrow-down" size={10} /> Down 71% from prior 30 days</p>
+                        </div>
+
+                        <div className="relative flex justify-center py-4">
+                            <div className="w-32 h-32 rounded-full border-[12px] border-blue-600 flex items-center justify-center">
+                                <div className="w-full h-full rounded-full border-[12px] border-emerald-500 opacity-30 absolute rotate-45"></div>
+                            </div>
+                            <div className="absolute top-1/2 left-12 transform -translate-y-1/2 pl-32 w-full">
+                                <p className="text-[10px] flex items-center gap-2 whitespace-nowrap"><span className="w-2 h-2 rounded-full bg-blue-600"></span> Wage expenses: <span className="font-bold">{LKR(37250)}</span> <span className="text-emerald-500 font-bold">30%</span></p>
+                            </div>
+                        </div>
+
+                        <button className="mt-auto pt-6 text-xs text-blue-600 hover:underline text-left">View all spending</button>
+                    </div>
+
+                    {/* Add Widgets Placeholder */}
+                    <div className="widget-card p-0 flex flex-col overflow-hidden">
+                        <div className="flex-1 flex flex-col items-center justify-center text-slate-400 group cursor-pointer hover:bg-slate-50 transition-all border-b border-dashed border-slate-200">
+                            <h4 className="text-sm font-bold mb-4">Add widgets</h4>
+                            <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center group-hover:scale-110 transition-transform"><Icon name="plus" size={16} /></div>
+                        </div>
+                        <div className="p-6">
+                            <h4 className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase mb-4"><Icon name="wand-2" size={12} /> Smart suggestions</h4>
+                            <div className="p-4 rounded border text-center">
+                                <p className="text-xs font-bold mb-1">Accounts receivable</p>
+                                <button className="w-full mt-4 py-2 border rounded-full text-[10px] font-bold hover:bg-slate-50">Why am I seeing these suggestions?</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Bank Accounts Widget */}
+                    <div className="widget-card standard">
+                        <div className="flex justify-between items-start mb-6">
+                            <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Bank Accounts</h3>
+                            <p className="text-[10px] text-slate-400">As of today</p>
+                        </div>
+                        <div className="space-y-4">
+                            {metrics.bankAccounts.map((acc, i) => (
+                                <div key={i} className="flex gap-3 group cursor-pointer">
+                                    <div className="w-8 h-8 rounded border bg-white flex items-center justify-center text-blue-600 shrink-0"><Icon name={acc.type === 'Cash' ? 'banknote' : 'landmark'} size={14} /></div>
+                                    <div className="flex-1 overflow-hidden">
+                                        <p className="text-[11px] font-bold truncate group-hover:text-blue-600 transition-colors">{acc.name}</p>
+                                        <p className="text-[9px] text-slate-400">In QuickBooks</p>
+                                    </div>
+                                    <p className="text-xs font-medium whitespace-nowrap">{LKR(acc.balance)}</p>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="mt-auto flex justify-between items-center pt-6">
+                            <button className="text-[11px] font-bold text-emerald-600 hover:underline flex items-center gap-1">Go to registers <Icon name="chevron-down" size={10} /></button>
+                            <Icon name="settings" size={14} className="text-slate-300 cursor-pointer hover:text-slate-500" />
+                        </div>
+                    </div>
+                </div>
+
+                {/* Cash Flow Section */}
+                <div className="bg-white p-8 rounded border shadow-sm">
+                    <div className="flex justify-between items-center mb-6">
+                        <div className="space-y-1">
+                            <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Cash Flow (Linked Bank Transactions)</h3>
+                            <p className="text-[9px] text-slate-400">Today's cash balance</p>
+                            <p className="text-xl font-light">{LKR(0)}</p>
+                        </div>
+                        <div className="flex border rounded overflow-hidden shadow-sm">
+                            <button className="px-4 py-1.5 text-xs font-bold bg-slate-800 text-white">Cash balance</button>
+                            <button className="px-4 py-1.5 text-xs font-bold bg-white text-slate-600 border-l">Money in/out</button>
+                        </div>
+                    </div>
+                    <div className="h-48 w-full bg-slate-50 rounded-lg flex items-center justify-center relative overflow-hidden">
+                        <div className="absolute inset-x-8 bottom-8 h-[1px] bg-slate-200"></div>
+                        <div className="absolute inset-y-4 left-8 w-[1px] bg-slate-200"></div>
+                        <p className="text-[10px] text-slate-300 font-bold uppercase tracking-widest">Trend Visualization Coming Soon</p>
+                    </div>
+                </div>
+            </div>
+        );
+
+        const DashboardPill = ({ icon, label, color }) => (
+            <button className="flex items-center gap-3 bg-white pl-1 pr-4 py-1 rounded-full border shadow-sm hover:shadow-md transition-all group">
+                <div className={"w-8 h-8 rounded-full flex items-center justify-center text-white " + color}><Icon name={icon} size={14} /></div>
+                <span className="text-sm font-medium text-slate-600 group-hover:text-black">{label}</span>
+            </button>
+        );
+
+        const FeedView = ({ setView }) => {
+            const BankButton = ({ name, logoText, color }) => (
+                <button className="flex items-center justify-between p-3 border rounded hover:border-blue-500 hover:shadow-sm transition-all group bg-white">
+                    <div className="flex items-center gap-3">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold text-white ${color}`}>
+                            {logoText}
+                        </div>
+                        <span className="text-sm text-slate-600 font-medium group-hover:text-black">{name}</span>
+                    </div>
+                    <Icon name="plus" size={14} className="text-blue-500" />
+                </button>
+            );
+
+            return (
+                <div className="p-12 max-w-[900px] mx-auto space-y-8 animate-in fade-in duration-500 pb-32">
+                    <div className="flex justify-between items-end">
+                        <div className="space-y-4">
+                            <h2 className="text-3xl font-black text-slate-800">Business Feed</h2>
+                            <p className="text-[13px] text-slate-600 flex items-center gap-2">
+                                <span className="text-blue-500">✨</span>
+                                <span className="font-medium">Hi, I'm Intuit Assist. I'll share work done for you and suggestions to help run your business. Check back often.</span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex gap-3">
+                        <button className="flex items-center gap-2 px-4 py-1.5 border rounded shadow-sm text-xs font-bold hover:bg-slate-50">Filter <Icon name="filter" size={12} /></button>
+                        <button className="flex items-center gap-2 px-4 py-1.5 border rounded shadow-sm text-xs font-bold hover:bg-slate-50"><Icon name="archive" size={12} /> Snoozed</button>
+                    </div>
+
+                    {/* Bank Connection Card */}
+                    <div className="bg-white rounded-lg border shadow-sm p-10 space-y-6">
+                        <div className="flex justify-between">
+                            <div className="flex items-center gap-4">
+                                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                                    <Icon name="landmark" size={20} />
+                                </div>
+                                <div>
+                                    <h3 className="text-xs font-bold text-slate-800">Bank transactions</h3>
+                                    <button className="text-[11px] font-bold text-blue-600 hover:underline">Connect account</button>
+                                </div>
+                            </div>
+                            <button className="text-slate-400"><Icon name="more-vertical" size={16} /></button>
+                        </div>
+
+                        <div className="space-y-4">
+                            <h4 className="text-lg font-medium text-slate-800">Connect an account to bring in transactions</h4>
+                            <p className="text-sm text-slate-500">See your business finances clearly by tracking income and expenses automatically</p>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-4 pt-4">
+                            <BankButton name="Citi Bank" logoText="citi" color="bg-blue-600" />
+                            <BankButton name="Chase" logoText="C" color="bg-[#11407d]" />
+                            <BankButton name="U.S. Bank" logoText="us" color="bg-red-600" />
+                            <BankButton name="Bank of America" logoText="ba" color="bg-blue-800" />
+                            <BankButton name="Wells Fargo" logoText="W" color="bg-red-700" />
+                            <BankButton name="Capital One" logoText="c1" color="bg-[#004879]" />
+                        </div>
+
+                        <div className="flex justify-end pt-4">
+                            <button className="px-6 py-1.5 border border-blue-400 text-blue-600 rounded-md text-xs font-bold hover:bg-blue-50 transition-colors">See more banks</button>
+                        </div>
+                    </div>
+
+                    {/* Report Promo Card */}
+                    <div className="bg-white rounded-lg border shadow-sm overflow-hidden flex flex-col group">
+                        <div className="bg-slate-50 flex items-center justify-center p-8 relative min-h-[160px]">
+                            <div className="absolute inset-0 bg-gradient-to-br from-blue-50 to-purple-50"></div>
+                            <div className="relative bg-white p-6 rounded shadow-xl w-72 transform rotate-2 group-hover:rotate-0 transition-transform duration-500">
+                                <p className="text-[10px] uppercase font-bold text-slate-400">Profit and loss</p>
+                                <p className="text-lg font-bold text-slate-800 mt-1">$5,309.27</p>
+                                <p className="text-[10px] text-emerald-500 font-bold mb-4 flex items-center gap-1"><Icon name="arrow-up" size={10} /> Up 7% from last quarter</p>
+                                <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden flex">
+                                    <div className="h-full bg-blue-500" style={{ width: '65%' }}></div>
+                                </div>
+                            </div>
+                            <button className="absolute top-4 right-4 text-slate-400"><Icon name="more-vertical" size={16} /></button>
+                        </div>
+                        <div className="p-10 space-y-6">
+                            <h3 className="text-2xl font-medium text-slate-800">Detailed profit and loss reports give you a clear view of your business</h3>
+                            <p className="text-sm text-slate-500">Connect your bank accounts and categorise transactions to use your real data or see a sample</p>
+                            <div className="flex justify-end gap-3 pt-4">
+                                <button className="px-6 py-2 border rounded-md text-xs font-bold hover:bg-slate-50 transition-colors">View sample report</button>
+                                <button className="px-6 py-2 border border-blue-400 text-blue-600 rounded-md text-xs font-bold hover:bg-blue-50 transition-colors">Connect bank</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* All Caught Up Section */}
+                    <div className="bg-[#f0f8ff]/50 rounded-lg p-12 flex justify-between items-center border border-blue-100">
+                        <div className="space-y-8 flex-1 max-w-md">
+                            <div>
+                                <h3 className="text-2xl font-extrabold text-slate-800">You're all caught up!</h3>
+                                <p className="text-sm text-slate-600 mt-2">Looks like you've reached the end of your feed. Come back soon!</p>
+                            </div>
+                            <div className="space-y-3">
+                                <button onClick={() => setView('expense-form')} className="w-full flex items-center gap-4 p-4 bg-white border rounded shadow-sm hover:shadow-md transition-all group">
+                                    <div className="w-8 h-8 rounded-full border flex items-center justify-center text-slate-400 group-hover:text-blue-500 transition-colors"><Icon name="receipt" size={14} /></div>
+                                    <span className="text-sm font-bold text-blue-600">Generate a bill</span>
+                                </button>
+                                <button className="w-full flex items-center gap-4 p-4 bg-white border rounded shadow-sm hover:shadow-md transition-all group">
+                                    <div className="w-8 h-8 rounded-full border flex items-center justify-center text-slate-400 group-hover:text-blue-500 transition-colors"><Icon name="camera" size={14} /></div>
+                                    <span className="text-sm font-bold text-blue-600">Receipt upload</span>
+                                </button>
+                                <button onClick={() => setView('invoice-form')} className="w-full flex items-center gap-4 p-4 bg-white border rounded shadow-sm hover:shadow-md transition-all group">
+                                    <div className="w-8 h-8 rounded-full border flex items-center justify-center text-slate-400 group-hover:text-blue-500 transition-colors"><Icon name="file-text" size={14} /></div>
+                                    <span className="text-sm font-bold text-blue-600">Generate an invoice</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div className="w-72 h-72 flex items-center justify-center relative">
+                            <div className="w-56 h-56 bg-white rounded-full flex items-center justify-center shadow-inner overflow-hidden border">
+                                {/* Mock Illustration */}
+                                <div className="relative w-full h-full p-8 flex flex-col items-center justify-center text-center">
+                                    <div className="w-24 h-32 bg-blue-100 rounded-lg mb-2 flex flex-col p-4 gap-2">
+                                        <div className="w-full h-2 bg-emerald-400 rounded-full opacity-50"></div>
+                                        <div className="w-full h-2 bg-emerald-400 rounded-full opacity-50"></div>
+                                        <div className="w-1/2 h-2 bg-emerald-400 rounded-full opacity-50"></div>
+                                    </div>
+                                    <div className="absolute bottom-4 right-4 w-12 h-12 bg-rose-200 rounded-full opacity-30 animate-pulse"></div>
+                                    <div className="absolute top-8 left-4 w-8 h-8 bg-blue-200 rounded-full opacity-30 animate-pulse delay-700"></div>
+                                    <p className="text-[10px] font-bold text-slate-300 uppercase letter-wider">Completed</p>
+                                </div>
+                            </div>
+                            <div className="absolute -bottom-4 right-8 transform rotate-12 bg-white px-4 py-2 rounded shadow-lg border text-[10px] font-bold text-emerald-600 ring-4 ring-emerald-50 tracking-widest">DONE!</div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const ReportsView = ({ invoices }) => {
+            const totals = invoices.reduce((acc, inv) => {
+                const total = getInvoiceTotal(inv);
+                acc.totalSales += total;
+                acc.totalCollected += inv.amountPaid;
+                return acc;
+            }, { totalSales: 0, totalCollected: 0 });
+
+            return (
+                <div className="max-w-4xl mx-auto space-y-6">
+                    <div className="grid grid-cols-2 gap-6">
+                        <MetricCard label="Total Sales" value={LKR(totals.totalSales)} icon={<Icon name="dollar-sign" size={16} />} />
+                        <MetricCard label="Total Collected" value={LKR(totals.totalCollected)} icon={<Icon name="check-circle" size={16} />} />
+                    </div>
+                    <div className="bg-white p-8 rounded border shadow-sm">
+                        <h2 className="text-lg font-bold mb-6">Invoice Aging</h2>
+                        <div className="space-y-4">
+                            <AgingRow label="Current" amount={totals.totalSales - totals.totalCollected} percent={75} />
+                            <AgingRow label="1-30 Days Overdue" amount={0} percent={15} />
+                            <AgingRow label="31-60 Days Overdue" amount={0} percent={5} />
+                            <AgingRow label="60+ Days Overdue" amount={0} percent={5} />
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const AgingRow = ({ label, amount, percent }) => (
+            <div className="space-y-2">
+                <div className="flex justify-between text-sm">
+                    <span className="font-medium">{label}</span>
+                    <span className="font-bold text-slate-800">{LKR(amount)}</span>
+                </div>
+                <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-blue-500 transition-all duration-1000" style={{ width: `${percent}%` }}></div>
+                </div>
+            </div>
+        );
+
+        const SettingsView = () => (
+            <div className="max-w-2xl mx-auto bg-white border rounded shadow-sm overflow-hidden">
+                <div className="p-8 space-y-8">
+                    <div>
+                        <h2 className="text-lg font-bold mb-1">Company Profile</h2>
+                        <p className="text-sm text-slate-500 mb-6">Manage your business details and invoice branding</p>
+                        <div className="grid gap-4">
+                            <div><label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Business Name</label><input className="w-full p-2.5 border rounded text-sm" defaultValue="IZATIC SOLUTIONS (PVT) LTD" /></div>
+                            <div><label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Address</label><textarea className="w-full p-2.5 border rounded text-sm h-20" defaultValue="No 123, Galle Road, Colombo 03" /></div>
+                        </div>
+                    </div>
+                    <div className="pt-8 border-t">
+                        <h2 className="text-lg font-bold mb-1">Tax Configuration</h2>
+                        <div className="mt-4"><label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Default VAT Rate (%)</label><input type="number" className="w-32 p-2.5 border rounded text-sm" defaultValue="15" /></div>
+                    </div>
+                    <div className="pt-8 border-t flex justify-end">
+                        <button className="bg-black text-white px-8 py-2.5 rounded font-bold text-sm">Save Changes</button>
+                    </div>
+                </div>
+            </div>
+        );
+
+        const InvoiceListView = ({ invoices, onSelect }) => (
+            <div className="max-w-6xl mx-auto bg-white border rounded shadow-sm">
+                <div className="p-6 border-b flex justify-between items-center text-sm font-bold">
+                    <span>All Invoices</span>
+                </div>
+                <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-[10px] uppercase font-bold text-slate-400">
+                        <tr>
+                            <th className="px-6 py-4 text-left">Invoice #</th>
+                            <th className="px-6 py-4 text-left">Customer</th>
+                            <th className="px-6 py-4 text-left">Date</th>
+                            <th className="px-6 py-4 text-left">Due Date</th>
+                            <th className="px-6 py-4 text-center">Status</th>
+                            <th className="px-6 py-4 text-right">Total</th>
+                            <th className="px-6 py-4 text-right">Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                        {invoices.map(inv => (
+                            <tr key={inv.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => onSelect(inv.id)}>
+                                <td className="px-6 py-4 font-bold text-blue-600 text-sm">{inv.id}</td>
+                                <td className="px-6 py-4 font-medium text-sm">{inv.customerName}</td>
+                                <td className="px-6 py-4 text-slate-500 text-xs">{inv.date}</td>
+                                <td className="px-6 py-4 text-slate-500 text-xs">{inv.dueDate}</td>
+                                <td className="px-6 py-4 text-center"><StatusBadge status={inv.status} /></td>
+                                <td className="px-6 py-4 text-right font-medium text-sm">{LKR(getInvoiceTotal(inv))}</td>
+                                <td className="px-6 py-4 text-right font-bold text-slate-800 text-sm">{LKR(getInvoiceTotal(inv) - inv.amountPaid)}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        );
+
+        const InvoiceDetailView = ({ id, invoices, customers, onRecordPayment, onCancel, setView }) => {
+            const inv = invoices.find(i => i.id === id);
+            const customer = customers.find(c => c.id === inv?.customerId);
+            const [showPaymentModal, setShowPaymentModal] = useState(false);
+
+            if (!inv) return <div className="p-8 text-center text-slate-400">Invoice not found</div>;
+
+            const handleRecordPayment = () => setShowPaymentModal(true);
+            const handlePrint = () => window.print();
+            const handleCancel = () => { if (confirm("Cancel this invoice?")) onCancel(inv.id); };
+
+            return (
+                <div className="max-w-4xl mx-auto space-y-6">
+                    <div className="flex justify-between items-center bg-white p-4 rounded border shadow-sm no-print">
+                        <div className="flex gap-2">
+                            <button onClick={() => setView('invoice-list')} className="px-4 py-2 text-sm font-bold text-slate-500">Back</button>
+                            <StatusBadge status={inv.status} />
+                        </div>
+                        <div className="flex gap-2">
+                            {inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
+                                <button onClick={handleRecordPayment} className="bg-[#2ca01c] text-white px-4 py-2 rounded text-sm font-bold">Record Payment</button>
+                            )}
+                            <button onClick={handlePrint} className="border px-4 py-2 rounded text-sm font-bold flex items-center gap-2"><Icon name="printer" size={16} /> Print</button>
+                            {inv.status !== 'Cancelled' && (
+                                <button onClick={handleCancel} className="text-rose-600 px-4 py-2 text-sm font-bold">Cancel Invoice</button>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="bg-white p-12 rounded border shadow-sm min-h-[800px]" id="invoice-bill">
+                        <div className="flex justify-between mb-12">
+                            <div>
+                                <div className="text-2xl font-black mb-1">INVOICE</div>
+                                <div className="text-blue-600 font-bold">{inv.id}</div>
+                            </div>
+                            <div className="text-right">
+                                <div className="font-bold">IZATIC SOLUTIONS (PVT) LTD</div>
+                                <div className="text-xs text-slate-500">No 123, Galle Road, Colombo 03</div>
+                                <div className="text-xs text-slate-500">VAT: VAT102293881</div>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-12 mb-12">
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400 mb-2">Bill To</div>
+                                <div className="font-bold text-lg">{inv.customerName}</div>
+                                <div className="text-sm text-slate-600">{customer?.city}</div>
+                                <div className="text-sm text-slate-600">{customer?.email}</div>
+                            </div>
+                            <div className="text-right">
+                                <div className="grid grid-cols-2 gap-2 text-sm">
+                                    <div className="text-slate-400">Date:</div><div className="font-bold">{inv.date}</div>
+                                    <div className="text-slate-400">Due Date:</div><div className="font-bold">{inv.dueDate}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <table className="w-full mb-12">
+                            <thead>
+                                <tr className="border-b-2 border-slate-800 text-xs uppercase font-bold">
+                                    <th className="py-4 text-left">Description</th>
+                                    <th className="py-4 text-right">Qty</th>
+                                    <th className="py-4 text-right">Price</th>
+                                    <th className="py-4 text-right">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                                {inv.items.map((item, i) => (
+                                    <tr key={i} className="text-sm">
+                                        <td className="py-4">{item.desc}</td>
+                                        <td className="py-4 text-right">{item.qty}</td>
+                                        <td className="py-4 text-right">{LKR(item.price)}</td>
+                                        <td className="py-4 text-right font-bold">{LKR(item.qty * item.price)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+
+                        <div className="flex justify-end">
+                            <div className="w-64 space-y-2">
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-slate-400">Subtotal</span>
+                                    <span>{LKR(inv.items.reduce((a, b) => a + (b.qty * b.price), 0))}</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-slate-400">Discount</span>
+                                    <span>-{LKR(inv.discount)}</span>
+                                </div>
+                                <div className="flex justify-between text-sm">
+                                    <span className="text-slate-400">VAT (15%)</span>
+                                    <span>{LKR((inv.items.reduce((a, b) => a + (b.qty * b.price), 0) - inv.discount) * 0.15)}</span>
+                                </div>
+                                <div className="flex justify-between items-center text-lg font-bold pt-4 border-t-2">
+                                    <span>Total</span>
+                                    <span className="text-blue-600">{LKR(getInvoiceTotal(inv))}</span>
+                                </div>
+                                <div className="flex justify-between text-sm font-bold text-emerald-600">
+                                    <span>Amount Paid</span>
+                                    <span>{LKR(inv.amountPaid)}</span>
+                                </div>
+                                <div className="flex justify-between text-sm font-bold text-rose-600">
+                                    <span>Balance Due</span>
+                                    <span>{LKR(getInvoiceTotal(inv) - inv.amountPaid)}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {showPaymentModal && <PaymentModal invoice={inv} onClose={() => setShowPaymentModal(false)} onSave={(data) => { onRecordPayment(inv.id, data); setShowPaymentModal(false); }} />}
+                </div>
+            );
+        };
+
+        const InvoiceForm = ({ customers, onSave, onCancel }) => {
+            const [inv, setInv] = useState({
+                customerId: '',
+                customerEmail: '',
+                billingAddress: '',
+                terms: 'Net 30',
+                date: new Date().toISOString().split('T')[0],
+                dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                tags: '',
+                items: [
+                    { serviceDate: '', productService: '', desc: '', qty: 1, price: 0 },
+                    { serviceDate: '', productService: '', desc: '', qty: 1, price: 0 }
+                ],
+                taxRate: 15,
+                discount: 0,
+                messageOnInvoice: 'Thank you for your business. We look forward to working with you again!',
+                messageOnStatement: '',
+                invoiceNo: '894'
+            });
+
+            const subtotal = inv.items.reduce((a, b) => a + (b.qty * b.price), 0);
+            const total = (subtotal - inv.discount) * (1 + (inv.taxRate / 100));
+
+            const handleFieldChange = (field, val) => {
+                let updates = { [field]: val };
+                if (field === 'customerId') {
+                    const customer = customers.find(c => c.id === val);
+                    if (customer) {
+                        updates.customerEmail = customer.email;
+                        updates.billingAddress = `${customer.name}\n${customer.city}`;
+                    }
+                }
+                setInv({ ...inv, ...updates });
+            };
+
+            const handleItemChange = (idx, field, val) => {
+                const newItems = [...inv.items];
+                newItems[idx][field] = val;
+                setInv({ ...inv, items: newItems });
+            };
+
+            const addItem = () => setInv({ ...inv, items: [...inv.items, { serviceDate: '', productService: '', desc: '', qty: 1, price: 0 }] });
+            const clearLines = () => setInv({ ...inv, items: [{ serviceDate: '', productService: '', desc: '', qty: 1, price: 0 }] });
+
+            const submitForm = (send = false) => {
+                if (!inv.customerId) return alert("Select a customer");
+                const customer = customers.find(c => c.id === inv.customerId);
+                onSave({
+                    ...inv,
+                    id: `INV-${inv.invoiceNo}-${Date.now().toString().slice(-4)}`,
+                    customerName: customer ? customer.name : 'Unknown',
+                    status: 'Pending',
+                    amountPaid: 0,
+                    payments: []
+                });
+            };
+
+            return (
+                <div className="flex flex-col h-full bg-[#f4f5f8] relative overflow-hidden animate-in fade-in zoom-in-95 duration-300">
+                    {/* Header */}
+                    <div className="bg-[#f4f5f8] px-8 py-4 flex justify-between items-center border-b">
+                        <div className="flex items-center gap-4">
+                            <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-500"><Icon name="clock" size={16} /></div>
+                            <h2 className="text-xl font-bold text-slate-800">Invoice no.{inv.invoiceNo}</h2>
+                        </div>
+                        <div className="flex items-center gap-6">
+                            <button className="flex items-center gap-2 text-xs font-bold text-blue-600"><Icon name="refresh-cw" size={14} /> Update layout</button>
+                            <button className="text-slate-400 hover:text-black"><Icon name="settings" size={18} /></button>
+                            <button className="text-slate-400 hover:text-black"><Icon name="help-circle" size={18} /></button>
+                            <button onClick={onCancel} className="text-slate-400 hover:text-black"><Icon name="x" size={24} /></button>
+                        </div>
+                    </div>
+
+                    {/* Form Scrollable Area */}
+                    <div className="flex-1 overflow-y-auto p-12 custom-scrollbar pb-32">
+                        <div className="max-w-[1400px] mx-auto space-y-8">
+                            {/* Top Grid */}
+                            <div className="grid grid-cols-12 gap-8 items-start">
+                                <div className="col-span-3 space-y-4">
+                                    <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">Customer <Icon name="help-circle" size={10} /></label>
+                                        <select
+                                            className="w-full p-2 bg-white border rounded text-sm outline-none focus:border-blue-500"
+                                            value={inv.customerId}
+                                            onChange={e => handleFieldChange('customerId', e.target.value)}
+                                        >
+                                            <option value="">Select a customer</option>
+                                            {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Billing address</label>
+                                        <textarea
+                                            className="w-full p-2 bg-white border rounded text-sm outline-none focus:border-blue-500 h-24 resize-none"
+                                            value={inv.billingAddress}
+                                            onChange={e => handleFieldChange('billingAddress', e.target.value)}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="col-span-3 space-y-4">
+                                    <div>
+                                        <div className="flex justify-between items-center mb-1">
+                                            <label className="block text-[10px] font-bold text-slate-500 uppercase flex items-center gap-1">Customer email <Icon name="help-circle" size={10} /></label>
+                                            <button className="text-[10px] font-bold text-blue-600">Cc/Bcc</button>
+                                        </div>
+                                        <input
+                                            className="w-full p-2 bg-white border rounded text-sm outline-none focus:border-blue-500"
+                                            placeholder="Separate emails with a comma"
+                                            value={inv.customerEmail}
+                                            onChange={e => handleFieldChange('customerEmail', e.target.value)}
+                                        />
+                                        <label className="flex items-center gap-2 mt-2 cursor-pointer">
+                                            <input type="checkbox" className="rounded" />
+                                            <span className="text-[10px] font-bold text-slate-500 uppercase">Send later <Icon name="help-circle" className="inline" size={10} /></span>
+                                        </label>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1 flex items-center gap-1">Terms <Icon name="help-circle" size={10} /></label>
+                                            <select
+                                                className="w-full p-2 bg-white border rounded text-sm outline-none focus:border-blue-500"
+                                                value={inv.terms}
+                                                onChange={e => handleFieldChange('terms', e.target.value)}
+                                            >
+                                                <option>Net 15</option>
+                                                <option>Net 30</option>
+                                                <option>Net 60</option>
+                                                <option>Due on receipt</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Invoice date</label>
+                                            <input type="date" className="w-full p-2 bg-white border rounded text-sm outline-none focus:border-blue-500" value={inv.date} onChange={e => handleFieldChange('date', e.target.value)} />
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Due date</label>
+                                        <input type="date" className="w-full p-2 bg-white border rounded text-sm outline-none focus:border-blue-500" value={inv.dueDate} onChange={e => handleFieldChange('dueDate', e.target.value)} />
+                                    </div>
+                                </div>
+
+                                <div className="col-span-6 flex flex-col items-end">
+                                    <div className="text-right mb-6">
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Balance Due</p>
+                                        <p className="text-5xl font-bold text-slate-800">{LKR(total)}</p>
+                                    </div>
+                                    <div className="w-48">
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Invoice no.</label>
+                                        <input className="w-full p-2 bg-white border rounded text-sm font-bold text-right" value={inv.invoiceNo} onChange={e => handleFieldChange('invoiceNo', e.target.value)} />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Tags */}
+                            <div className="pt-4">
+                                <div className="flex justify-between items-center mb-1">
+                                    <label className="block text-[10px] font-bold text-slate-500 uppercase flex items-center gap-1">Tags <Icon name="help-circle" size={10} /></label>
+                                    <button className="text-[10px] font-bold text-blue-600">Manage tags</button>
+                                </div>
+                                <input
+                                    className="w-full p-2 bg-white border rounded text-sm outline-none focus:border-blue-500"
+                                    placeholder="Start typing to add a tag"
+                                    value={inv.tags}
+                                    onChange={e => handleFieldChange('tags', e.target.value)}
+                                />
+                            </div>
+
+                            {/* Line Items Table */}
+                            <div className="bg-white rounded-lg border overflow-hidden shadow-sm">
+                                <table className="w-full border-collapse">
+                                    <thead>
+                                        <tr className="bg-slate-50 border-b text-[10px] font-bold text-slate-500 uppercase">
+                                            <th className="w-8 p-3"></th>
+                                            <th className="w-12 p-3 text-center">#</th>
+                                            <th className="p-3 text-left">Service Date</th>
+                                            <th className="p-3 text-left">Product/Service <Icon name="help-circle" className="inline ml-1" size={10} /></th>
+                                            <th className="p-3 text-left">Description</th>
+                                            <th className="w-24 p-3 text-right">Qty</th>
+                                            <th className="w-32 p-3 text-right">Rate</th>
+                                            <th className="w-32 p-3 text-right">Amount (LKR)</th>
+                                            <th className="w-12 p-3"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y relative">
+                                        {inv.items.map((item, i) => (
+                                            <tr key={i} className="group hover:bg-blue-50/30">
+                                                <td className="p-3 text-slate-300 opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing"><Icon name="grip-vertical" size={14} /></td>
+                                                <td className="p-3 text-center text-xs text-slate-400 font-bold">{i + 1}</td>
+                                                <td className="p-1"><input type="date" className="w-full p-2 border-transparent bg-transparent text-sm focus:bg-white focus:border-blue-300 rounded outline-none" value={item.serviceDate} onChange={e => handleItemChange(i, 'serviceDate', e.target.value)} /></td>
+                                                <td className="p-1"><input placeholder="Select product" className="w-full p-2 border-transparent bg-transparent text-sm focus:bg-white focus:border-blue-300 rounded outline-none" value={item.productService} onChange={e => handleItemChange(i, 'productService', e.target.value)} /></td>
+                                                <td className="p-1"><input className="w-full p-2 border-transparent bg-transparent text-sm focus:bg-white focus:border-blue-300 rounded outline-none" value={item.desc} onChange={e => handleItemChange(i, 'desc', e.target.value)} /></td>
+                                                <td className="p-1"><input type="number" className="w-full p-2 border-transparent bg-transparent text-sm text-right focus:bg-white focus:border-blue-300 rounded outline-none font-medium" value={item.qty} onChange={e => handleItemChange(i, 'qty', parseFloat(e.target.value) || 0)} /></td>
+                                                <td className="p-1"><input type="number" className="w-full p-2 border-transparent bg-transparent text-sm text-right focus:bg-white focus:border-blue-300 rounded outline-none font-medium" value={item.price} onChange={e => handleItemChange(i, 'price', parseFloat(e.target.value) || 0)} /></td>
+                                                <td className="p-3 text-right text-sm font-bold text-slate-700">{LKR(item.qty * item.price)}</td>
+                                                <td className="p-3 text-right"><button onClick={() => setInv({ ...inv, items: inv.items.filter((_, idx) => idx !== i) })} className="text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-all"><Icon name="trash-2" size={16} /></button></td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            {/* Table Actions and Totals */}
+                            <div className="flex justify-between items-start">
+                                <div className="flex gap-2">
+                                    <button onClick={addItem} className="px-4 py-1.5 border rounded font-bold text-xs bg-white hover:bg-slate-50 transition-colors">Add lines</button>
+                                    <button onClick={clearLines} className="px-4 py-1.5 border rounded font-bold text-xs bg-white hover:bg-slate-50 transition-colors">Clear all lines</button>
+                                    <button className="px-4 py-1.5 border rounded font-bold text-xs bg-white hover:bg-slate-50 transition-colors">Add subtotal</button>
+                                </div>
+                                <div className="w-72 space-y-4">
+                                    <div className="flex justify-between items-center text-sm">
+                                        <span className="font-bold text-slate-800">Total</span>
+                                        <span className="font-bold text-slate-800">{subtotal.toFixed(2)}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center text-sm font-black pt-4 border-t">
+                                        <span className="uppercase tracking-widest text-[10px]">Balance due</span>
+                                        <span className="text-lg">{total.toFixed(2)}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Messages */}
+                            <div className="grid grid-cols-2 gap-8 pt-8">
+                                <div className="space-y-4">
+                                    <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Message on invoice</label>
+                                        <textarea
+                                            className="w-full p-3 bg-white border rounded text-sm outline-none focus:border-blue-500 h-24 resize-none"
+                                            value={inv.messageOnInvoice}
+                                            onChange={e => handleFieldChange('messageOnInvoice', e.target.value)}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Message on statement</label>
+                                        <textarea
+                                            className="w-full p-3 bg-white border rounded text-sm outline-none focus:border-blue-500 h-24 resize-none"
+                                            placeholder="If you send statements to customers, this will show up as the description for this invoice."
+                                            value={inv.messageOnStatement}
+                                            onChange={e => handleFieldChange('messageOnStatement', e.target.value)}
+                                        />
+                                    </div>
+                                </div>
+                                <div className="flex flex-col justify-end items-end pb-8">
+                                    <div className="flex gap-4 items-center mb-12">
+                                        <Icon name="paperclip" className="text-slate-400" size={20} />
+                                        <span className="text-sm font-bold text-blue-600 cursor-pointer">Attachments</span>
+                                        <span className="text-xs text-slate-400">Maximum size: 20MB</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Dark Footer */}
+                    <div className="absolute bottom-0 inset-x-0 h-16 bg-[#393a3d] flex items-center justify-between px-8 text-white z-50">
+                        <button onClick={onCancel} className="px-6 py-1.5 border border-white/30 rounded-full text-xs font-bold hover:bg-white/10">Cancel</button>
+
+                        <div className="flex items-center gap-6 text-[11px] font-bold uppercase tracking-wider text-white/80">
+                            <button className="hover:text-white transition-colors">Print or Preview</button>
+                            <div className="w-[1px] h-4 bg-white/20"></div>
+                            <button className="hover:text-white transition-colors">Make recurring</button>
+                            <div className="w-[1px] h-4 bg-white/20"></div>
+                            <button className="hover:text-white transition-colors">Customise</button>
+                        </div>
+
+                        <div className="flex items-center">
+                            <button onClick={() => submitForm(false)} className="px-8 h-8 rounded-l-full border border-white/20 hover:bg-white/10 text-xs font-bold transition-all">Save</button>
+                            <button onClick={() => submitForm(true)} className="px-6 h-8 bg-[#2ca01c] rounded-r-full text-xs font-bold text-white hover:bg-[#258a18] transition-all border border-[#2ca01c]">Save and send</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const CustomerListView = ({ customers, onToggleStatus, onEdit, setView }) => (
+            <div className="max-w-6xl mx-auto bg-white border rounded shadow-sm">
+                <div className="p-6 border-b flex justify-between items-center">
+                    <span className="font-bold text-sm">Customer Database</span>
+                    <button onClick={() => { onEdit(null); setView('customer-form'); }} className="bg-[#2ca01c] text-white px-4 py-2 rounded text-sm font-bold">+ New Customer</button>
+                </div>
+                <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-[10px] uppercase font-bold text-slate-400">
+                        <tr>
+                            <th className="px-6 py-4 text-left">ID</th>
+                            <th className="px-6 py-4 text-left">Company</th>
+                            <th className="px-6 py-4 text-left">Email</th>
+                            <th className="px-6 py-4 text-left">City</th>
+                            <th className="px-6 py-4 text-center">Status</th>
+                            <th className="px-6 py-4 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                        {customers.map(c => (
+                            <tr key={c.id} className="hover:bg-slate-50">
+                                <td className="px-6 py-4 font-bold">{c.id}</td>
+                                <td className="px-6 py-4 font-bold text-blue-600">{c.name}</td>
+                                <td className="px-6 py-4 text-slate-500">{c.email}</td>
+                                <td className="px-6 py-4">{c.city}</td>
+                                <td className="px-6 py-4 text-center">
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${c.status === 'Active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{c.status}</span>
+                                </td>
+                                <td className="px-6 py-4 text-right space-x-2">
+                                    <button onClick={() => onEdit(c.id)} className="text-blue-600 text-xs font-bold">Edit</button>
+                                    <button onClick={() => onToggleStatus(c.id)} className="text-rose-600 text-xs font-bold">{c.status === 'Active' ? 'Deactivate' : 'Activate'}</button>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        );
+
+        const CustomerForm = ({ customer, onSave, onCancel }) => {
+            const [form, setForm] = useState(customer || {
+                title: '', firstName: '', middleName: '', lastName: '', suffix: '',
+                displayName: '', companyName: '',
+                email: '', phone: '', mobile: '', fax: '',
+                other: '', website: '',
+                isSubCustomer: false,
+                street1: '', street2: '', city: '', province: '', postalCode: '', country: '',
+                notes: '',
+                paymentMethod: '', terms: '', deliveryOptions: '', language: 'English',
+                taxRegistration: '', openingBalance: '', asOfDate: new Date().toISOString().split('T')[0],
+                currency: 'LKR Sri Lankan Rupee'
+            });
+
+            const [expanded, setExpanded] = useState({
+                name: true,
+                comms: false,
+                addresses: false,
+                notes: false,
+                payments: false,
+                additional: false,
+                custom: false
+            });
+
+            const toggle = (sec) => setExpanded({ ...expanded, [sec]: !expanded[sec] });
+
+            const handleFieldChange = (field, val) => setForm({ ...form, [field]: val });
+
+            const submit = (e) => {
+                if (e) e.preventDefault();
+                if (!form.displayName && !form.companyName) return alert("Display name or Company name is required");
+                onSave({
+                    ...form,
+                    name: form.companyName || form.displayName,
+                    contact: `${form.firstName} ${form.lastName}`.trim()
+                });
+            };
+
+            const SectionIcon = ({ expanded }) => <Icon name={expanded ? "chevron-up" : "chevron-down"} size={18} className="text-slate-500" />;
+
+            const FormInput = ({ label, field, placeholder, type = "text", required = false }) => (
+                <div className="flex-1 min-w-[120px]">
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">{label}{required && ' *'}</label>
+                    <input
+                        type={type}
+                        className="w-full p-2 border rounded focus:border-[#2ca01c] outline-none text-sm bg-white"
+                        value={form[field] || ''}
+                        onChange={e => handleFieldChange(field, e.target.value)}
+                        placeholder={placeholder}
+                    />
+                </div>
+            );
+
+            return (
+                <div className="fixed inset-0 bg-white z-[150] flex flex-col animate-in slide-in-from-right-8 duration-300">
+                    <div className="px-8 py-4 border-b flex justify-between items-center shrink-0">
+                        <div className="flex items-center gap-4">
+                            <h2 className="text-xl font-bold text-slate-800">Customer</h2>
+                        </div>
+                        <div className="flex items-center gap-4">
+                            <div className="flex gap-1">
+                                {[{ i: 'contact-2', l: 'Identity' }, { i: 'message-square', l: 'Permissions' }, { i: 'map-pin', l: 'Address' }, { i: 'edit-3', l: 'Notes' }, { i: 'credit-card', l: 'Payments' }, { i: 'file-text', l: 'Additional' }, { i: 'ruler', l: 'Custom' }].map((item, i) => (
+                                    <button key={i} className="w-8 h-8 flex items-center justify-center border rounded hover:bg-slate-50 text-slate-500" title={item.l}>
+                                        <Icon name={item.i} size={16} />
+                                    </button>
+                                ))}
+                                <button onClick={onCancel} className="w-8 h-8 flex items-center justify-center border rounded hover:bg-slate-50 text-slate-500 ml-2">
+                                    <Icon name="x" size={20} />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto bg-slate-50 pb-24 custom-scrollbar">
+                        <div className="max-w-[800px] mx-auto py-8 space-y-4">
+                            <div className="px-4">
+                                <label className="block text-[11px] text-slate-500 mb-1">Currency</label>
+                                <select className="w-full p-2 border-b-2 border-emerald-600 bg-white text-sm outline-none font-bold">
+                                    <option>{form.currency}</option>
+                                </select>
+                            </div>
+
+                            <div className="bg-white border rounded-lg shadow-sm overflow-hidden">
+                                <button onClick={() => toggle('name')} className="w-full px-6 py-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded border flex items-center justify-center text-slate-400 bg-slate-50"><Icon name="contact-2" size={16} /></div>
+                                        <span className="font-bold text-[13px] text-slate-700">Name and contact</span>
+                                    </div>
+                                    <SectionIcon expanded={expanded.name} />
+                                </button>
+                                {expanded.name && (
+                                    <div className="p-8 space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
+                                        <div className="flex gap-4">
+                                            <FormInput label="Title" field="title" />
+                                            <FormInput label="First name" field="firstName" />
+                                            <FormInput label="Middle name" field="middleName" />
+                                            <FormInput label="Last name" field="lastName" />
+                                            <FormInput label="Suffix" field="suffix" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-8">
+                                            <div>
+                                                <label className="block text-[11px] font-medium text-slate-500 mb-1">Customer display name *</label>
+                                                <div className="flex">
+                                                    <input className="flex-1 p-2 border rounded-l focus:border-[#2ca01c] outline-none text-sm bg-white" value={form.displayName} onChange={e => handleFieldChange('displayName', e.target.value)} />
+                                                    <button className="px-2 border border-l-0 rounded-r bg-slate-50"><Icon name="chevron-down" size={14} /></button>
+                                                </div>
+                                            </div>
+                                            <FormInput label="Company name" field="companyName" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-8">
+                                            <FormInput label="Email" field="email" />
+                                            <FormInput label="Phone number" field="phone" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-8">
+                                            <FormInput label="Mobile number" field="mobile" />
+                                            <FormInput label="Fax" field="fax" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-8">
+                                            <FormInput label="Other" field="other" />
+                                            <FormInput label="Website" field="website" />
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer" id="subcust" checked={form.isSubCustomer} onChange={e => handleFieldChange('isSubCustomer', e.target.checked)} />
+                                            <label htmlFor="subcust" className="text-xs text-slate-500 cursor-pointer">Is a sub-customer</label>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white border rounded-lg shadow-sm overflow-hidden">
+                                <button onClick={() => toggle('comms')} className="w-full px-6 py-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded border flex items-center justify-center text-slate-400 bg-slate-50"><Icon name="message-square" size={16} /></div>
+                                        <span className="font-bold text-[13px] text-slate-700">Communication permissions</span>
+                                    </div>
+                                    <SectionIcon expanded={expanded.comms} />
+                                </button>
+                                {expanded.comms && (
+                                    <div className="p-12 flex flex-col items-center justify-center text-center space-y-4 animate-in fade-in duration-300">
+                                        <div className="p-3 rounded-full bg-slate-50 border text-slate-400"><Icon name="shield" size={24} /></div>
+                                        <p className="text-sm font-bold text-slate-600">Enter an email to record customer consent.</p>
+                                        <p className="text-xs text-slate-400 max-w-sm">If the customer has opted in to receive email marketing communications, acknowledge it here once you've added an email.</p>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white border rounded-lg shadow-sm overflow-hidden">
+                                <button onClick={() => toggle('addresses')} className="w-full px-6 py-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded border flex items-center justify-center text-slate-400 bg-slate-50"><Icon name="map-pin" size={16} /></div>
+                                        <span className="font-bold text-[13px] text-slate-700">Addresses</span>
+                                    </div>
+                                    <SectionIcon expanded={expanded.addresses} />
+                                </button>
+                                {expanded.addresses && (
+                                    <div className="p-8 space-y-6 animate-in fade-in duration-300">
+                                        <h4 className="font-bold text-sm text-slate-700">Billing address</h4>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <FormInput label="Street address 1" field="street1" />
+                                            <FormInput label="Street address 2" field="street2" />
+                                        </div>
+                                        <button className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1"><Icon name="chevron-down" size={12} /> Add lines</button>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <FormInput label="City" field="city" />
+                                            <FormInput label="Province" field="province" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <FormInput label="Postal code" field="postalCode" />
+                                            <FormInput label="Country" field="country" />
+                                        </div>
+                                        <button className="text-xs font-bold text-blue-600 hover:underline">Preview address</button>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white border rounded-lg shadow-sm overflow-hidden">
+                                <button onClick={() => toggle('notes')} className="w-full px-6 py-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded border flex items-center justify-center text-slate-400 bg-slate-50"><Icon name="edit-3" size={16} /></div>
+                                        <span className="font-bold text-[13px] text-slate-700">Notes and attachments</span>
+                                    </div>
+                                    <SectionIcon expanded={expanded.notes} />
+                                </button>
+                                {expanded.notes && (
+                                    <div className="p-8 space-y-6 animate-in fade-in duration-300">
+                                        <div>
+                                            <label className="block text-[11px] font-medium text-slate-500 mb-1">Notes</label>
+                                            <textarea className="w-full p-2 border rounded focus:border-[#2ca01c] outline-none text-sm h-24 resize-none bg-white" value={form.notes} onChange={e => handleFieldChange('notes', e.target.value)} />
+                                        </div>
+                                        <div className="border-2 border-dashed rounded-lg p-8 flex flex-col items-center justify-center text-center space-y-2 group cursor-pointer hover:bg-slate-50 border-slate-200">
+                                            <span className="text-sm font-bold text-blue-600">Add attachment</span>
+                                            <span className="text-xs text-slate-400">Max file size: 20 MB</span>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white border rounded-lg shadow-sm overflow-hidden">
+                                <button onClick={() => toggle('payments')} className="w-full px-6 py-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded border flex items-center justify-center text-slate-400 bg-slate-50"><Icon name="credit-card" size={16} /></div>
+                                        <span className="font-bold text-[13px] text-slate-700">Payments</span>
+                                    </div>
+                                    <SectionIcon expanded={expanded.payments} />
+                                </button>
+                                {expanded.payments && (
+                                    <div className="p-8 space-y-6 animate-in fade-in duration-300">
+                                        <div className="grid grid-cols-2 gap-8">
+                                            <div>
+                                                <label className="block text-[11px] font-medium text-slate-500 mb-1">Primary payment method</label>
+                                                <select className="w-full p-2 border rounded bg-white text-sm outline-none" value={form.paymentMethod} onChange={e => handleFieldChange('paymentMethod', e.target.value)}>
+                                                    <option value="">Select a primary payment method</option>
+                                                    <option>Bank Transfer</option>
+                                                    <option>Cash</option>
+                                                    <option>Cheque</option>
+                                                    <option>Credit Card</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-[11px] font-medium text-slate-500 mb-1">Terms</label>
+                                                <select className="w-full p-2 border rounded bg-white text-sm outline-none" value={form.terms} onChange={e => handleFieldChange('terms', e.target.value)}>
+                                                    <option value="">Select terms</option>
+                                                    <option>Net 15</option>
+                                                    <option>Net 30</option>
+                                                    <option>Net 60</option>
+                                                    <option>Due on receipt</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-8">
+                                            <div>
+                                                <label className="block text-[11px] font-medium text-slate-500 mb-1">Sales form delivery options</label>
+                                                <select className="w-full p-2 border rounded bg-white text-sm outline-none" value={form.deliveryOptions} onChange={e => handleFieldChange('deliveryOptions', e.target.value)}>
+                                                    <option value="">None</option>
+                                                    <option>Print Later</option>
+                                                    <option>Send Later</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-[11px] font-medium text-slate-500 mb-1">Language</label>
+                                                <select className="w-full p-2 border rounded bg-white text-sm outline-none" value={form.language} onChange={e => handleFieldChange('language', e.target.value)}>
+                                                    <option>English</option>
+                                                    <option>Sinhala</option>
+                                                    <option>Tamil</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white border rounded-lg shadow-sm overflow-hidden">
+                                <button onClick={() => toggle('additional')} className="w-full px-6 py-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded border flex items-center justify-center text-slate-400 bg-slate-50"><Icon name="file-text" size={16} /></div>
+                                        <span className="font-bold text-[13px] text-slate-700">Additional info</span>
+                                    </div>
+                                    <SectionIcon expanded={expanded.additional} />
+                                </button>
+                                {expanded.additional && (
+                                    <div className="p-8 space-y-6 animate-in fade-in duration-300">
+                                        <div>
+                                            <h4 className="text-xs font-bold text-slate-500 mb-2">Taxes</h4>
+                                            <FormInput label="Sales tax registration" field="taxRegistration" />
+                                        </div>
+                                        <div className="space-y-4">
+                                            <div className="flex items-center gap-2">
+                                                <h4 className="text-xs font-bold text-slate-500">Opening balance</h4>
+                                                <Icon name="help-circle" size={12} className="text-slate-400" />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-8">
+                                                <FormInput label="Opening balance" field="openingBalance" type="number" />
+                                                <FormInput label="As of" field="asOfDate" type="date" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="h-16 border-t bg-white flex justify-end items-center px-8 shrink-0 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+                        <button onClick={submit} className="bg-[#2ca01c] text-white px-10 py-2.5 rounded-full text-sm font-black hover:bg-[#258a18] transition-all shadow-md">Save</button>
+                    </div>
+                </div>
+            );
+        };
+
+        const PaymentModal = ({ invoice, onClose, onSave }) => {
+            const [data, setData] = useState({ date: new Date().toISOString().split('T')[0], amount: getInvoiceTotal(invoice) - invoice.amountPaid, method: 'Bank Transfer', ref: '' });
+            return (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 z-[200]">
+                    <div className="bg-white w-full max-w-md rounded-lg shadow-2xl overflow-hidden animate-in zoom-in-95">
+                        <div className="bg-slate-50 p-6 border-b"><h3 className="font-bold">Record Payment</h3><p className="text-xs text-slate-500">For {invoice.id}</p></div>
+                        <div className="p-8 space-y-6">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div><label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Date</label><input type="date" className="w-full p-2 border rounded text-sm" value={data.date} onChange={e => setData({ ...data, date: e.target.value })} /></div>
+                                <div><label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Amount</label><input type="number" className="w-full p-2 border rounded text-sm font-bold bg-slate-50" value={data.amount} onChange={e => setData({ ...data, amount: parseFloat(e.target.value) || 0 })} /></div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div><label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Method</label><select className="w-full p-2 border rounded text-sm" value={data.method} onChange={e => setData({ ...data, method: e.target.value })}><option>Bank Transfer</option><option>Cash</option><option>Cheque</option><option>Card</option></select></div>
+                                <div><label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Reference #</label><input placeholder="TXN ID" className="w-full p-2 border rounded text-sm" value={data.ref} onChange={e => setData({ ...data, ref: e.target.value })} /></div>
+                            </div>
+                            <div className="flex gap-2 pt-4">
+                                <button onClick={onClose} className="flex-1 py-2 text-sm font-bold text-slate-500">Cancel</button>
+                                <button onClick={() => onSave(data)} className="flex-1 py-2 text-sm font-bold bg-[#2ca01c] text-white rounded">Save Payment</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const SideNavItem = ({ icon, label, active, onClick }) => (
+            <button onClick={onClick} className={`w-full flex flex-col items-center justify-center py-3 border-l-4 transition-all ${active ? 'bg-white border-[#2ca01c] text-black font-bold' : 'border-transparent text-slate-500 hover:text-black hover:bg-white'}`} title={label}>
+                <Icon name={icon} size={22} className={active ? 'text-[#2ca01c]' : ''} />
+                <span className="text-[10px] mt-1">{label}</span>
+            </button>
+        );
+
+        const NavItem = ({ icon, label, active, onClick }) => (
+            <button onClick={onClick} className={`w-full flex items-center gap-3 px-6 py-3 text-sm border-l-4 ${active ? 'bg-black text-white border-[#2ca01c]' : 'text-white/60 border-transparent hover:text-white'}`}>
+                <Icon name={icon} size={18} /> <span>{label}</span>
+            </button>
+        );
+
+        const MetricCard = ({ label, value, icon }) => (
+            <div className="bg-white p-6 rounded border border-slate-200 shadow-sm">
+                <div className="flex justify-between items-start mb-2">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{label}</span>
+                    {icon}
+                </div>
+                <p className="text-2xl font-light text-slate-800">{value}</p>
+            </div>
+        );
+
+        const ActionBtn = ({ icon, label, onClick }) => (
+            <button onClick={onClick} className="w-full flex items-center gap-3 p-3 bg-slate-50 hover:bg-slate-100 rounded border border-slate-100 text-sm font-medium transition-all group">
+                <div className="p-2 bg-white rounded shadow-sm text-blue-600 group-hover:scale-110 transition-transform">{icon}</div>
+                {label}
+            </button>
+        );
+
+        const StatusBadge = ({ status }) => {
+            const colors = {
+                Paid: 'bg-emerald-100 text-emerald-700',
+                Pending: 'bg-amber-100 text-amber-700',
+                Overdue: 'bg-rose-100 text-rose-700 status-pulse',
+                Draft: 'bg-slate-100 text-slate-600',
+                Sent: 'bg-blue-100 text-blue-700',
+                Cancelled: 'bg-slate-200 text-slate-500'
+            };
+            return <span className={"px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-tighter " + (colors[status] || '')}>{status}</span>;
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
